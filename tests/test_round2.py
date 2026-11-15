@@ -66,3 +66,32 @@ def test_graph_scenario_runs_on_a_geographic_graph(sample2):
     out = simulate(data, "cei", seed=1, horizon=400, fail_step=350, warmup=150, extra_fractions=(0.1, 0.4))
     assert 0.0 <= out["central40_blast_radius"] <= 1.0
     assert out["n_snapshots"] > 0
+
+
+def test_governance_floor_keeps_protected_servers_free_when_others_can_serve(sample2):
+    from edgesimpy_cei.policy import CriticalityAwarePlacement
+
+    data = build_scenario(seed=5, sample_dataset=sample2, n_users=12, slas=(90, 120))
+    policy = CriticalityAwarePlacement(protect_fraction=0.25)
+    run(data, policy, 120)
+    assert len(policy.protected) == 4
+    used = {s.server for s in Service.all()}
+    # with loose SLAs and light load, every chain fits outside the protected tier
+    assert not (used & policy.protected)
+    assert all(policy.scores()[s]["risk"] == 1.0 for s in policy.protected)
+
+
+def test_floor_off_is_the_round_one_policy(sample2):
+    import pandas as pd
+    from pathlib import Path
+
+    from edgesimpy_cei.runner import simulate
+
+    dev = Path(__file__).resolve().parents[2] / "results" / "dev" / "dev_v2.csv"
+    if not dev.exists():
+        pytest.skip("development results not present")
+    data = build_scenario(seed=101, sample_dataset=sample2, topology="hex")
+    out = simulate(data, "cei", seed=101, failure_mode="central")
+    ref = pd.read_csv(dev).query("scenario == 'hex49' and seed == 101 and policy == 'cei' and failure_mode == 'central'").iloc[0]
+    for key in ("sla_violation_rate", "mean_delay", "central_blast_radius", "random_blast_radius"):
+        assert out[key] == pytest.approx(ref[key], abs=1e-12)

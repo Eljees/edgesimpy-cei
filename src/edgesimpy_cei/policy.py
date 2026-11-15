@@ -22,6 +22,8 @@ They differ only in how a host is chosen:
 
 from __future__ import annotations
 
+import math
+
 from collections import defaultdict, deque
 from types import SimpleNamespace
 
@@ -229,26 +231,47 @@ class CriticalityAwarePlacement(_ChainPlacement):
         chain_affinity: keep each chain together (see above).
         idle_off: count idle servers as switched off in the power term. The default
             (False) follows EdgeSimPy, where servers stay on.
+        protect_fraction: governance floor (CEI's governance term R as a hard
+            constraint). The operator declares the most central ``protect_fraction``
+            of servers a protected tier (R = 1). A protected server is used only when
+            no server outside the tier can host the chain within its SLA. 0 turns the
+            floor off.
     """
 
     name = "criticality-aware"
 
     def __init__(
-        self, lam=0.35, g=0.5, weights=None, risk=None, window=60, cooldown=10, chain_affinity=True, idle_off=False
+        self, lam=0.35, g=0.5, weights=None, risk=None, window=60, cooldown=10, chain_affinity=True, idle_off=False,
+        protect_fraction=0.0,
     ):
         super().__init__(cooldown=cooldown)
         self.lam, self.g = lam, g
         self.weights, self.risk = weights, risk
         self.chain_affinity, self.idle_off = chain_affinity, idle_off
+        self.protect_fraction = float(protect_fraction)
+        self.protected = set()
         self.history = defaultdict(lambda: deque(maxlen=window))
         self._scores = {}
+
+    def _protected_tier(self) -> set:
+        """The most central ``protect_fraction`` of servers (by switch centrality)."""
+        if self.protect_fraction <= 0:
+            return set()
+        servers = sorted(EdgeServer.all(), key=lambda s: (-self._centrality.get(s.base_station.network_switch, 0.0), s.id))
+        k = math.ceil(self.protect_fraction * len(servers))
+        return set(servers[:k])
 
     def observe(self, step):
         for s in EdgeServer.all():
             self.history[s].append(s.cpu_demand / s.cpu if s.cpu else 0.0)
+        if self.protect_fraction > 0 and not self.protected:
+            self.protected = self._protected_tier()
+        risk = dict(self.risk or {})
+        for s in self.protected:
+            risk[s] = max(risk.get(s, 0.0), 1.0)
         servers = self.servers()
         self._scores = server_scores(
-            servers, self._topology, self.history, self.risk, self.weights, centrality=self._centrality
+            servers, self._topology, self.history, risk, self.weights, centrality=self._centrality
         )
 
     def objective(self, servers, demand: dict) -> float:
@@ -332,6 +355,16 @@ class CriticalityAwarePlacement(_ChainPlacement):
         whole = [s for s in feasible if fits(s)]
         part = [s for s in feasible if s not in whole]
         infeasible = sorted([s for s in candidates if s not in feasible], key=lambda s: (delays[s], s.id))
+        if self.protected:
+            # governance floor: protected servers come after every open SLA-feasible server
+            def open_(group):
+                return [s for s in group if s not in self.protected]
+
+            def prot(group):
+                return [s for s in group if s in self.protected]
+
+            return (by_objective(open_(whole)) + by_objective(open_(part)) + by_objective(prot(whole))
+                    + by_objective(prot(part)) + infeasible)
         return by_objective(whole) + by_objective(part) + infeasible
 
     def host_score(self, servers, demand: dict, server) -> float:
