@@ -236,13 +236,19 @@ class CriticalityAwarePlacement(_ChainPlacement):
             of servers a protected tier (R = 1). A protected server is used only when
             no server outside the tier can host the chain within its SLA. 0 turns the
             floor off.
+        centrality_bands: multi-level governance tiers. Servers are split by switch
+            centrality into this many equal tiers, from the periphery to the core.
+            Each chain goes to the least central tier that can host it within its
+            SLA, and the CEI objective chooses within that tier. 0 turns tiers off.
+            With one tier per server this becomes least-central placement with the
+            CEI objective as a tie-break.
     """
 
     name = "criticality-aware"
 
     def __init__(
         self, lam=0.35, g=0.5, weights=None, risk=None, window=60, cooldown=10, chain_affinity=True, idle_off=False,
-        protect_fraction=0.0,
+        protect_fraction=0.0, centrality_bands=0,
     ):
         super().__init__(cooldown=cooldown)
         self.lam, self.g = lam, g
@@ -250,6 +256,8 @@ class CriticalityAwarePlacement(_ChainPlacement):
         self.chain_affinity, self.idle_off = chain_affinity, idle_off
         self.protect_fraction = float(protect_fraction)
         self.protected = set()
+        self.centrality_bands = int(centrality_bands)
+        self.band = {}
         self.history = defaultdict(lambda: deque(maxlen=window))
         self._scores = {}
 
@@ -266,6 +274,10 @@ class CriticalityAwarePlacement(_ChainPlacement):
             self.history[s].append(s.cpu_demand / s.cpu if s.cpu else 0.0)
         if self.protect_fraction > 0 and not self.protected:
             self.protected = self._protected_tier()
+        if self.centrality_bands > 0 and not self.band:
+            ordered = sorted(EdgeServer.all(), key=lambda s: (self._centrality.get(s.base_station.network_switch, 0.0), s.id))
+            n = len(ordered)
+            self.band = {s: min(self.centrality_bands - 1, i * self.centrality_bands // n) for i, s in enumerate(ordered)}
         risk = dict(self.risk or {})
         for s in self.protected:
             risk[s] = max(risk.get(s, 0.0), 1.0)
@@ -355,6 +367,12 @@ class CriticalityAwarePlacement(_ChainPlacement):
         whole = [s for s in feasible if fits(s)]
         part = [s for s in feasible if s not in whole]
         infeasible = sorted([s for s in candidates if s not in feasible], key=lambda s: (delays[s], s.id))
+        if self.band:
+            # multi-level governance tiers: least central tier first, CEI objective within a tier
+            def banded(group):
+                return sorted(group, key=lambda s: (self.band.get(s, 0), -round(scored[s], 9), delays[s], s.id))
+
+            return banded(whole) + banded(part) + infeasible
         if self.protected:
             # governance floor: protected servers come after every open SLA-feasible server
             def open_(group):
