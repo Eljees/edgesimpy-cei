@@ -12,7 +12,8 @@ from edge_sim_py import Simulator
 
 from .baselines import BestFit, FirstFit, WorstFitMigration
 from .evaluation import Harness
-from .policy import CriticalityAwarePlacement, LatencyAwarePlacement
+from .mobility import central_pathway
+from .policy import CriticalityAwarePlacement, LatencyAwarePlacement, SLAFilteredPlacement
 
 POLICIES = {
     "first_fit": lambda: FirstFit(),
@@ -21,6 +22,8 @@ POLICIES = {
     "latency_aware": lambda: LatencyAwarePlacement(),
     "cei": lambda: CriticalityAwarePlacement(),
     "cei_no_centrality": lambda: CriticalityAwarePlacement(g=0.0),
+    "sla_balanced": lambda: SLAFilteredPlacement(rule="balanced"),
+    "sla_least_central": lambda: SLAFilteredPlacement(rule="least_central"),
 }
 
 
@@ -43,17 +46,22 @@ def simulate(
     fail_step: int = 900,
     failure_mode: str = "central",
     warmup: int = 300,
+    extra_fractions=(),
 ) -> dict:
     """Simulate ``horizon`` one-second steps and return the harness summary."""
     random.seed(seed)
     np.random.seed(seed)
     policy = make_policy(policy_name)
-    harness = Harness(policy, horizon=horizon, fail_step=fail_step, failure_mode=failure_mode, seed=seed, warmup=warmup)
+    harness = Harness(
+        policy, horizon=horizon, fail_step=fail_step, failure_mode=failure_mode, seed=seed, warmup=warmup,
+        extra_fractions=extra_fractions,
+    )
     sim = Simulator(
         tick_duration=1,
         tick_unit="seconds",
         stopping_criterion=lambda model: model.schedule.steps == horizon,
         resource_management_algorithm=harness,
+        user_defined_functions=[central_pathway],
         dump_interval=float("inf"),
     )
     # EdgeSimPy's per-step agent logging only feeds its msgpack logs, which are not used here

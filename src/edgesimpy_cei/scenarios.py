@@ -16,9 +16,11 @@ sample datasets contain (E5430: 166 W of 265 W = 0.6264).
 from __future__ import annotations
 
 import json
+import math
 import random
 from pathlib import Path
 
+import networkx as nx
 import numpy as np
 
 from edge_sim_py.component_manager import ComponentManager
@@ -27,7 +29,9 @@ from edge_sim_py.components import (
     BaseStation,
     CircularDurationAndIntervalAccessPattern,
     LinearServerPowerModel,
+    NetworkLink,
     Service,
+    Topology,
     User,
 )
 from edge_sim_py.components.mobility_models import pathway
@@ -49,6 +53,7 @@ from edge_sim_py.dataset_generator.network_topologies.partially_connected_hexago
     find_neighbors_hexagonal_grid,
 )
 
+from .mobility import central_pathway
 from .scoring import composite_centrality
 
 SERVER_MODELS = [e5430, e5507, e5645, jetson_tx2, jetson_nano, raspberry_pi4]
@@ -115,13 +120,22 @@ def build_scenario(
     slas=(25, 45),
     n_registries: int = 2,
     user_weighting: str = "uniform",
+    user_exponent: float | None = None,
+    mobility_exponent: float | None = None,
+    delay_range: tuple | None = None,
+    cpu_choices=(1, 2),
+    state_choices=(0,),
 ) -> dict:
     """Build one EdgeSimPy scenario as a dataset dictionary.
 
     ``user_weighting="centrality"`` starts users at base stations drawn with
     probability proportional to the fourth power of the site's composite
-    centrality, so that demand follows network structure (the regime the Milan
-    screening study found). ``"uniform"`` draws every base station equally.
+    centrality (``user_exponent`` sets another power). ``"uniform"`` draws every
+    base station equally. ``mobility_exponent`` switches users to
+    ``central_pathway`` mobility with that exponent. ``delay_range=(lo, hi)``
+    draws each link delay uniformly from that range (ms) with a separate random
+    stream, so the rest of the scenario matches the same seed with uniform delays.
+    ``state_choices`` gives services a state size (0 is stateless).
     """
     random.seed(seed)
     np.random.seed(seed)
@@ -145,14 +159,30 @@ def build_scenario(
         topo = barabasi_albert(network_nodes=switches, link_specifications=spec, min_links_per_node=m, seed=seed)
     else:
         raise ValueError(topology)
-    if user_weighting == "centrality":
-        cen = composite_centrality(topo)
-        user_weights = [cen[b.network_switch] ** 4 for b in BaseStation.all()]
-    elif user_weighting == "uniform":
-        user_weights = None
-    else:
-        raise ValueError(user_weighting)
+    if delay_range is not None:
+        drng = random.Random(seed + 7919)
+        for link in sorted(NetworkLink.all(), key=lambda link: link["id"]):
+            link["delay"] = round(drng.uniform(*delay_range), 1)
 
+    if user_weighting == "centrality" and user_exponent is None:
+        user_exponent = 4
+    elif user_weighting not in ("uniform", "centrality"):
+        raise ValueError(user_weighting)
+    user_weights = None
+    if user_exponent is not None:
+        cen = composite_centrality(topo)
+        user_weights = [cen[b.network_switch] ** user_exponent for b in BaseStation.all()]
+
+    _populate(rng, sample_dataset, n_servers, n_users, max_chain, list(slas), n_registries, user_weights,
+              mobility_exponent, cpu_choices, state_choices)
+    data = export_components()
+    reset_components()
+    return data
+
+
+def _populate(rng, sample_dataset, n_servers, n_users, max_chain, slas, n_registries, user_weights,
+              mobility_exponent=None, cpu_choices=(1, 2), state_choices=(0,)):
+    """Servers, registries, applications and users, in a fixed order of random draws."""
     stations = rng.sample(BaseStation.all(), n_servers)
     servers = []
     for i, bs in enumerate(stations):
@@ -182,23 +212,112 @@ def build_scenario(
             svc = Service(
                 image_digest=im["digest"],
                 label=im["name"],
-                cpu_demand=rng.choice([1, 2]),
+                cpu_demand=rng.choice(cpu_choices),
                 memory_demand=rng.choice([1024, 2048]),
-                state=0,
+                state=rng.choice(state_choices) if len(state_choices) > 1 else state_choices[0],
             )
             app.connect_to_service(svc)
         user = User()
-        user.mobility_model = pathway
+        if mobility_exponent is None:
+            user.mobility_model = pathway
+        else:
+            user.mobility_model = central_pathway
+            user.mobility_model_parameters = {"exponent": float(mobility_exponent)}
         if user_weights is None:
             start = rng.choice(BaseStation.all())
         else:
             start = rng.choices(BaseStation.all(), weights=user_weights, k=1)[0]
         user._set_initial_position(coordinates=start.coordinates, number_of_replicates=2)
-        user._connect_to_application(app=app, delay_sla=rng.choice(list(slas)))
+        user._connect_to_application(app=app, delay_sla=rng.choice(slas))
         CircularDurationAndIntervalAccessPattern(
             user=user, app=app, start=1, duration_values=[float("inf")], interval_values=[0]
         )
 
+
+def haversine_km(a, b) -> float:
+    lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371.0 * math.asin(math.sqrt(h))
+
+
+def geo_graph(graph: nx.Graph) -> nx.Graph:
+    """Largest connected component of a graph whose nodes carry Latitude/Longitude, as a simple graph."""
+    g = nx.Graph()
+    for n, d in graph.nodes(data=True):
+        if "Latitude" in d and "Longitude" in d:
+            g.add_node(n, lat=float(d["Latitude"]), lon=float(d["Longitude"]))
+    for u, v in graph.edges():
+        if u in g and v in g and u != v:
+            g.add_edge(u, v)
+    if g.number_of_nodes() == 0:
+        return g
+    keep = max(nx.connected_components(g), key=len)
+    return g.subgraph(keep).copy()
+
+
+def build_graph_scenario(
+    seed: int,
+    sample_dataset: dict,
+    graph: nx.Graph,
+    sla_quantiles=(0.66, 0.99),
+    km_per_ms: float = 200.0,
+    hop_ms: float = 1.0,
+    servers_per_site: float = 1 / 3,
+    users_per_site: float = 1 / 2,
+    max_chain: int = 3,
+    n_registries: int = 2,
+) -> dict:
+    """An EdgeSimPy scenario on a real network graph (for example an Internet Topology Zoo map).
+
+    ``graph`` is the output of ``geo_graph``. Each node becomes a base station with
+    a switch. Each link's delay is ``hop_ms`` plus fibre propagation over the
+    great-circle distance (``km_per_ms`` km per millisecond). The two SLA classes
+    sit at ``sla_quantiles`` of the network's own user-to-site delay
+    distribution, which is where 25 ms and 45 ms sit on the 49-site hexagonal map.
+    Server and user counts scale with the number of sites, which keeps the CPU
+    load near that of the 49-site scenarios.
+    """
+    random.seed(seed)
+    np.random.seed(seed)
+    rng = random.Random(seed)
+    reset_components()
+
+    nodes = sorted(graph.nodes(), key=str)
+    used, station = set(), {}
+    for n in nodes:
+        d = graph.nodes[n]
+        c = [int(round(d["lon"] * 100)), int(round(d["lat"] * 100))]
+        while tuple(c) in used:
+            c[0] += 1
+        used.add(tuple(c))
+        bs = BaseStation()
+        bs.coordinates = c
+        bs.wireless_delay = 5
+        bs._connect_to_network_switch(sample_switch())
+        station[n] = bs
+
+    topo = Topology()
+    topo.add_nodes_from(bs.network_switch for bs in station.values())
+    for u, v in sorted(graph.edges(), key=lambda e: (str(e[0]), str(e[1]))):
+        su, sv = station[u].network_switch, station[v].network_switch
+        km = haversine_km((graph.nodes[u]["lat"], graph.nodes[u]["lon"]), (graph.nodes[v]["lat"], graph.nodes[v]["lon"]))
+        link = NetworkLink()
+        link["topology"] = topo
+        link["nodes"] = [su, sv]
+        link["delay"] = round(hop_ms + km / km_per_ms, 2)
+        link["bandwidth"] = LINK["bandwidth"]
+        topo.add_edge(su, sv)
+        topo._adj[su][sv] = link
+        topo._adj[sv][su] = link
+
+    lengths = dict(nx.all_pairs_dijkstra_path_length(topo, weight="delay"))
+    pair_delays = sorted(5 + d for a in lengths.values() for d in a.values())
+    slas = [round(float(np.quantile(pair_delays, q)), 1) for q in sla_quantiles]
+
+    n = len(nodes)
+    n_servers = max(4, round(n * servers_per_site))
+    n_users = max(4, round(n * users_per_site))
+    _populate(rng, sample_dataset, n_servers, n_users, max_chain, slas, n_registries, None)
     data = export_components()
     reset_components()
     return data

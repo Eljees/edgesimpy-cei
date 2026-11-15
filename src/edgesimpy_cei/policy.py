@@ -318,7 +318,7 @@ class CriticalityAwarePlacement(_ChainPlacement):
         def score(server):
             demand = dict(base)
             demand[server] += need_cpu
-            return self.objective(servers, demand)
+            return self.host_score(servers, demand, server)
 
         scored = {s: score(s) for s in feasible}
 
@@ -334,6 +334,39 @@ class CriticalityAwarePlacement(_ChainPlacement):
         infeasible = sorted([s for s in candidates if s not in feasible], key=lambda s: (delays[s], s.id))
         return by_objective(whole) + by_objective(part) + infeasible
 
+    def host_score(self, servers, demand: dict, server) -> float:
+        """Score of placing the unit on ``server`` (higher is better): the CEI objective."""
+        return self.objective(servers, demand)
+
     def scores(self) -> dict:
         """Latest server scores (server -> parts), for inspection."""
         return dict(self._scores)
+
+
+class SLAFilteredPlacement(CriticalityAwarePlacement):
+    """Baselines that share every part of the criticality-aware policy except the host score.
+
+    Same control loop, same SLA filter, same chain units, same migration trigger.
+    Only the choice among SLA-feasible hosts differs:
+
+    * ``rule="balanced"``: the host with the largest free CPU share after placement
+      (plain load balancing).
+    * ``rule="least_central"``: the host whose switch has the lowest composite
+      centrality, ties broken by free CPU share (structure without load or entropy).
+
+    They answer whether the CEI objective adds anything beyond load balancing or
+    beyond avoiding central sites.
+    """
+
+    def __init__(self, rule: str = "balanced", **kwargs):
+        if rule not in ("balanced", "least_central"):
+            raise ValueError(rule)
+        super().__init__(**kwargs)
+        self.rule = rule
+        self.name = f"sla-{rule.replace('_', '-')}"
+
+    def host_score(self, servers, demand, server) -> float:
+        free = (server.cpu - demand[server]) / server.cpu if server.cpu else 0.0
+        if self.rule == "balanced":
+            return free
+        return -self._centrality.get(server.base_station.network_switch, 0.0) + 1e-6 * free

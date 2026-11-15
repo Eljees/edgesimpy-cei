@@ -64,12 +64,16 @@ class Harness:
         snapshot_every: int = 50,
         fail_fraction: float = 0.2,
         draws: int = 3,
+        extra_fractions=(),
     ):
         self.policy = policy
         self.horizon, self.fail_step, self.mode = horizon, fail_step, failure_mode
         self.warmup, self.snapshot_every = warmup, snapshot_every
         self.fail_fraction, self.draws = fail_fraction, draws
         self.rng = random.Random(10_000 + seed)
+        # a separate stream, so extra measurements never change the draws above
+        self.extra_fractions = tuple(extra_fractions)
+        self.rng_extra = random.Random(20_000 + seed)
         self.failed_at = None
         self.failed_servers = []
         self.records = []
@@ -169,6 +173,14 @@ class Harness:
                 vals.append(site_blast_radius(sites_of(victims), self._delays))
             for key in vals[0]:
                 snap[f"{kind}_{key}"] = float(np.mean([v[key] for v in vals]))
+        for frac in self.extra_fractions:
+            kf = max(1, math.ceil(frac * EdgeServer.count()))
+            tag = f"{int(round(100 * frac))}"
+            res = site_blast_radius(sites_of(central_servers(kf)), self._delays)
+            snap[f"central{tag}_blast_radius"] = res["blast_radius"]
+            snap[f"central{tag}_services_lost"] = res["services_lost"]
+            vals = [site_blast_radius(sites_of(random_servers(self.rng_extra, kf)), self._delays) for _ in range(self.draws)]
+            snap[f"random{tag}_blast_radius"] = float(np.mean([v["blast_radius"] for v in vals]))
         snap.update(self._rank_validity())
         snap.update(self._screen())
         self.snapshots.append(snap)
