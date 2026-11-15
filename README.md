@@ -73,7 +73,7 @@ The experiments use 20 generated scenarios per topology: 49 sites, 16 servers, 2
 
 | | Barabási–Albert topology | Hexagonal mesh |
 |---|---|---|
-| Users hit by a failure of the most central sites | −26% (−33% to −17%) | −11% (−20% to +0.2%, not significant) |
+| Users hit by a failure of the most central sites | −26% (−33% to −17%) | −11% (−20% to 0%), not significant (p = 0.08) |
 | Services lost in that failure | −35% (−42% to −28%) | −20% (−25% to −14%) |
 | Users hit by a random site failure | −8% (−11% to −4%) | −7% (−11% to −2%) |
 | SLA violations, normal operation | 0.04% vs 0.44% | 1.7% vs 5.4% |
