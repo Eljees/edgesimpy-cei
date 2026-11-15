@@ -62,26 +62,42 @@ where *p* is each server's share of utilisation, *Φ* is the score-weighted load
 | Module | Contents |
 |---|---|
 | `baselines` | First-fit (the placement tutorial), best-fit (the dataset generator's rule), worst-fit with migration (the migration tutorial) |
+| `policy` | Besides the CEI policy: `LatencyAwarePlacement`, and `SLAFilteredPlacement` with `rule="balanced"` or `rule="least_central"`, which share the CEI policy's SLA filter and chain units |
+| `mobility` | `central_pathway`: Pathway mobility with destinations drawn in proportion to centrality^k |
 | `failures` | Correlated failures: most-central sites, a site and its neighbours, random sites. Analytic blast radius under the current placement, and dynamic server failure injection during a run |
 | `evaluation` | A policy-agnostic harness that measures SLA violations, delay, power, migrations, failure snapshots and recovery the same way for every policy |
 | `screening` | `screen()`: the correlation between site centrality and the number of users. When it is high, centrality only repeats demand and a structure-aware policy has little to add |
-| `scenarios` | Larger scenarios built with EdgeSimPy's own dataset generator (hexagonal grid, hexagonal mesh or Barabási–Albert topology, its six server models) |
+| `scenarios` | Larger scenarios built with EdgeSimPy's own dataset generator (hexagonal grid, hexagonal mesh or Barabási–Albert topology, its six server models), and `build_graph_scenario` for any geocoded network graph, such as an Internet Topology Zoo map |
 
 ## Results
 
-The experiments use 20 generated scenarios per topology: 49 sites, 16 servers, 24 users and 53 services at 60% CPU load. Each run is 1,200 one-second steps, and the most central 20% of servers fail at step 900. Comparisons are paired by seed and give the mean with a 95% confidence interval. Against the latency-aware (follow-the-user) policy:
+Two rounds, about 16,400 simulations in all (including a superseded first pass of round 1). Every comparison is paired by scenario and given as the change with a 95% CI. "Central failure" means the most central 20% of servers fail.
 
-| | Barabási–Albert topology | Hexagonal mesh |
-|---|---|---|
-| Users hit by a failure of the most central sites | −26% (−33% to −17%) | −11% (−20% to 0%), not significant (p = 0.08) |
-| Services lost in that failure | −35% (−42% to −28%) | −20% (−25% to −14%) |
-| Users hit by a random site failure | −8% (−11% to −4%) | −7% (−11% to −2%) |
-| SLA violations, normal operation | 0.04% vs 0.44% | 1.7% vs 5.4% |
-| Mean delay | no difference | no difference |
-| Power (servers stay on, EdgeSimPy default) | −2.1% | no difference |
-| Outage after a central failure (user-steps) | −56% | +27%, not significant |
+**Against latency-aware (follow-the-user) placement.** Round 2 used 100 new generated scenarios per topology and 28 real operator networks from the Internet Topology Zoo:
 
-Where it loses: first-fit and best-fit pack services onto fewer servers. If idle servers could be switched off, this policy would draw 14–15% more power than first-fit, though first-fit violates the SLA for 10–25% of users. Without chain affinity the objective does worse than the latency-aware policy on random failures. Raising `g` lowers the central-failure blast radius further (BA: 0.29 at g = 0 to 0.20 at g = 2) at a 2–3% power cost.
+| | Barabási–Albert, 49 sites | Hexagonal mesh, 49 sites | 28 real networks |
+|---|---|---|---|
+| Users hit by a central failure | −29% (−32% to −25%) | −20% (−24% to −16%) | −6% (−8% to −4%), better in 26 of 28 |
+| Users hit by a random site failure | −9% | −7% | −1%, not significant |
+| SLA violations | −73% | −76% | −51% |
+| Mean delay | −2% | −4% | −5% |
+| Power (servers stay on) | −2% | −1% | −1% |
+
+**Against two baselines that share this package's SLA filter and chain units:**
+
+| CEI vs | Users hit, central failure (BA / hex / real) | Users hit, random failure | Mean delay | Power |
+|---|---|---|---|---|
+| SLA filter + least-loaded | −13% / −13% / −2% (not significant) | about 0 | about 0 | −7% / −5% / −4% |
+| SLA filter + least-central | **+125% / +109% / +15%** | +6% / +5% / −0.5% (not significant) | −4% / −5% / −2% | −4% / −3% / −2.5% |
+
+**Which policy to use.** If losing central sites is the main risk, the plain `SLAFilteredPlacement(rule="least_central")` is the most resilient policy in these simulations, at a cost of 2–5% more delay and power than `CriticalityAwarePlacement`. The CEI objective is a middle point: much more resilient than latency-aware or least-loaded placement, with lower delay and power than least-central. Raising `g` moves it toward least-central (round 1, BA: users hit by a central failure fell from 27% at g = 0.5 to 20% at g = 2).
+
+**Where the advantage holds and where it fades.**
+
+- It holds with link delays of 2–10 ms, with stateful services and on a 225-site map.
+- It does not shrink when user demand follows centrality, up to ρ = 0.8. The Milan study's regime, ρ = 0.95 against demand-based k-median placement, was not reached.
+- It grows with SLA slack and shrinks with load. At about 90% CPU load on the hexagonal mesh it is gone.
+- If idle servers could be switched off, first-fit would draw about 13% less power, though it violates the SLA for 10–26% of users.
 
 ## Citation
 
@@ -90,6 +106,7 @@ If you use this package, please cite the CEI papers and EdgeSimPy:
 - P. Pokharel, "Self-Tuning Governance of the Energy–Resilience Tradeoff in GPU Cluster Scheduling: A Production-Trace and Grid-Carbon Study," IEEE IEMCON 2026, Berkeley, CA. To appear in IEEE Xplore.
 - P. Pokharel, "Evaluation of the CEI Framework Enterprise Cloud Governance in Multi-Tier Distributed Environments," Future Technologies Conference (FTC) 2026.
 - P. S. Souza, T. Ferreto and R. N. Calheiros, "EdgeSimPy: Python-based modeling and simulation of edge computing resource management policies," Future Generation Computer Systems, 2023. doi:10.1016/j.future.2023.06.013.
+- If you use the real-network scenarios: S. Knight, H. X. Nguyen, N. Falkner, R. Bowden and M. Roughan, "The Internet Topology Zoo," IEEE JSAC 29(9), 2011. The maps (CC BY 4.0) are not included; get them from github.com/mroughan/InternetTopologyZoo.
 
 ## Licence
 
