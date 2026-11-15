@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "edgesimpy-cei"
+version = "0.1.0"
+description = "Criticality-aware (Centrality-Entropy Index) service placement for the EdgeSimPy edge computing simulator"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+authors = [{ name = "Prawal Pokharel" }]
+requires-python = ">=3.10"
+dependencies = [
+    "edge_sim_py @ git+https://github.com/EdgeSimPy/EdgeSimPy.git@76eb5ea",
+    "networkx==3.4.2",
+    "numpy>=1.24",
+    "scipy>=1.10",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
