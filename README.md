@@ -81,34 +81,37 @@ Three rounds, about 26,300 simulations in all (including a superseded first pass
 | Users hit by a random site failure | −9% | −7% | −1%, not significant |
 | SLA violations | −73% | −76% | −51% |
 | Mean delay | −2% | −4% | −5% |
-| Power (servers stay on) | −2% | −1% | −1% |
+| Power, servers on | −2% | −1% | −1% |
+| Power, idle servers off | −1%, not significant | −1%, not significant | **+3%** |
+| Migrations | −75% | **+28%** | **+100%** |
 
-**Against two baselines that share this package's SLA filter and chain units:**
+**Against SLA filter + least-central, least-central matches or beats every CEI variant on failure reach.** That baseline places each application on the least central server that meets its SLA, using this package's SLA filter and chain units. Change for CEI (BA / hex / real networks; n.s. = not significant):
 
-| CEI vs | Users hit, central failure (BA / hex / real) | Users hit, random failure | Mean delay | Power |
-|---|---|---|---|---|
-| SLA filter + least-loaded | −13% / −13% / −2% (not significant) | about 0 | about 0 | −7% / −5% / −4% |
-| SLA filter + least-central | **+125% / +109% / +15%** | +6% / +5% / −0.5% (not significant) | −4% / −5% / −2% | −4% / −3% / −2.5% |
+| CEI variant | Users hit, central failure | Users hit, random failure | SLA violations | Mean delay | Power, servers on | Power, idle off |
+|---|---|---|---|---|---|---|
+| Untiered (default) | +125% / +109% / +15% | +6% / +5% / −0.5% n.s. | +166% / +8% n.s. / +23% | −4% / −5% / −2% | −4% / −3% / −2.5% | +10% / +1% / +2% |
+| `centrality_bands=3` | +11% / +9% / +2% n.s. | +2% / +2% / +1% n.s. | −9% n.s. / +33% / +6% n.s. | about 0 | −1% / −2% / −2% | about 0 / about 0 / −1% |
+| `centrality_bands=8` | +3% n.s. / +7% / +2% | about 0 | n.s. | about 0 | −0.4% / −0.7% / −0.8% | about 0 / −1% / −1% |
+| `centrality_bands=16` | 0% / +2% n.s. / 0% | about 0 | n.s. | about 0 | about 0 | about 0 |
 
-**Governance tiers (round 3).** `CriticalityAwarePlacement(centrality_bands=k)` uses CEI's governance term as hard tiers. It splits servers by centrality into k tiers and places each chain in the least central tier that can host it within its SLA. The CEI objective chooses within the tier. Each setting was picked on development seeds and tested on seeds never used before. Against SLA filter + least-central (BA / hex / real networks):
+The same holds outside the main scenarios: with 2–10 ms links untiered CEI hits +87% (BA) and +63% (hex) more users in a central failure than least-central, and +50% at 225 sites.
 
-| Tiers | Users hit, central failure | Users hit, random failure | Power | Least-central significantly better? |
-|---|---|---|---|---|
-| 0 (rounds 1–2) | +125% / +109% / +15% | +6% / +5% / −0.5% | −4% / −3% / −2.5% | yes |
-| 3 | +11% / +9% / +2% (n.s.) | +2% / +2% / +1% (n.s.) | −1% / −2% / −2% | on the generated maps only |
-| 16 | 0% / +2% (n.s.) / 0% | 0% / 0% / 0% | about 0 | no |
+**How the tier settings were tested (round 3).** `centrality_bands=k` uses CEI's governance term as hard tiers. Each chain goes to the least central of k centrality tiers that can host it within its SLA, and the CEI objective chooses within the tier.
 
-Against latency-aware placement, 3 tiers hit 62% (BA), 51% (hex) and 17% (real networks) fewer users in a central failure, with 61–91% fewer SLA violations.
+- **3 tiers** was chosen on development seeds and tested once on fresh seeds. It came within the 5% non-inferiority margin of least-central on the real networks (about 2% worse), but not on the generated maps. It uses less power, and its delay is no lower.
+- **8 and 16 tiers** were added after that test, on another set of fresh seeds. 16 tiers had no development run. Their pre-registered non-inferiority tests were not met.
+- **16 tiers** reproduces least-central's ordering (identical central-failure results in 97 of 100 BA scenarios), so it is a sanity check, not a method.
 
-**Which setting to use.**
+**Which policy to use.**
 
-- To match least-central's resilience everywhere, use as many tiers as servers. That is least-central's ordering, with CEI breaking ties.
-- On real-network-like topologies, `centrality_bands=3` matches least-central and uses about 2% less power.
-- The original objective (`centrality_bands=0`) has the lowest delay and power, at a clear cost in failure exposure.
+- For the lowest failure exposure, use `SLAFilteredPlacement(rule="least_central")`.
+- `CriticalityAwarePlacement(centrality_bands=3)` is about 2% worse than that on real-network-like topologies and 9–11% worse on the generated maps, for 1–2% less power with servers on.
+- The untiered objective has the lowest delay and up to 4% less power than least-central, at a much higher failure exposure (still well below latency-aware placement).
+- In the round-1 sweep, λ = 0.9 was at least as good as the default λ = 0.35 everywhere, and significantly better on random-failure reach (by 6–9%) and power (by 5–8%). It has not been tested on fresh seeds.
 
-**Where the advantage holds and where it fades.**
+**Where the advantage over latency-aware placement holds.**
 
-- It holds with link delays of 2–10 ms, with stateful services and on a 225-site map.
+- It holds with link delays of 2–10 ms, with stateful services and on a 225-site map. Against least-central it does not hold in any of these.
 - It does not shrink when user demand follows centrality, up to ρ = 0.8. The Milan study's regime, ρ = 0.95 against demand-based k-median placement, was not reached.
 - It grows with SLA slack and shrinks with load. At about 90% CPU load on the hexagonal mesh it is gone.
 - If idle servers could be switched off, first-fit would draw about 13% less power, though it violates the SLA for 10–26% of users.
