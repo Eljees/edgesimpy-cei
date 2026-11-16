@@ -9,7 +9,7 @@ from edge_sim_py.components import Application, Service
 
 from edgesimpy_cei.policy import SLAFilteredPlacement
 from edgesimpy_cei.runner import simulate
-from edgesimpy_cei.scenarios import build_graph_scenario, build_scenario
+from edgesimpy_cei.scenarios import build_graph_scenario, build_scenario, static_power_fraction
 
 from test_policies import run
 
@@ -95,3 +95,10 @@ def test_floor_off_is_the_round_one_policy(sample2):
     ref = pd.read_csv(dev).query("scenario == 'hex49' and seed == 101 and policy == 'cei' and failure_mode == 'central'").iloc[0]
     for key in ("sla_violation_rate", "mean_delay", "central_blast_radius", "random_blast_radius"):
         assert out[key] == pytest.approx(ref[key], abs=1e-12)
+
+
+def test_static_power_is_converted_once():
+    # Generator builders at EdgeSimPy 76eb5ea store watts. A fixed generator would store the fraction.
+    assert static_power_fraction({"max_power_consumption": 265, "static_power_percentage": 166}) == pytest.approx(0.6264, abs=1e-4)
+    assert static_power_fraction({"max_power_consumption": 265, "static_power_percentage": 166 / 265}) == pytest.approx(166 / 265)
+    assert static_power_fraction({"max_power_consumption": 7.3, "static_power_percentage": 2.56}) == pytest.approx(2.56 / 7.3)

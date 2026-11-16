@@ -7,10 +7,12 @@ map. It uses the generator's hexagonal grid, its partially connected hexagonal
 mesh or Barabasi-Albert topology, its six edge-server models and its worst-fit
 registry placement.
 
-The generator stores ``static_power_percentage`` in watts, while
-``LinearServerPowerModel`` multiplies it by the maximum power as a fraction.
-The builder converts it to the fraction the model expects, which is what the
-sample datasets contain (E5430: 166 W of 265 W = 0.6264).
+The generator at EdgeSimPy 76eb5ea stores ``static_power_percentage`` in
+watts, while ``LinearServerPowerModel`` multiplies it by the maximum power as a
+fraction. The builder converts a value above 1 to the fraction the model
+expects, which is what the sample datasets contain (E5430: 166 W of 265 W =
+0.6264), and leaves a fraction unchanged, so it also works once the generator
+stores fractions.
 """
 
 from __future__ import annotations
@@ -180,6 +182,16 @@ def build_scenario(
     return data
 
 
+def static_power_fraction(params: dict) -> float:
+    """Static power as the fraction of maximum power that EdgeSimPy's power models expect.
+
+    A value above 1 is read as watts (the generator's server builders at 76eb5ea) and divided by
+    ``max_power_consumption``. A value of 1 or less is already a fraction and is returned as is.
+    """
+    static = params["static_power_percentage"]
+    return static / params["max_power_consumption"] if static > 1 else static
+
+
 def _populate(rng, sample_dataset, n_servers, n_users, max_chain, slas, n_registries, user_weights,
               mobility_exponent=None, cpu_choices=(1, 2), state_choices=(0,)):
     """Servers, registries, applications and users, in a fixed order of random draws."""
@@ -188,7 +200,7 @@ def _populate(rng, sample_dataset, n_servers, n_users, max_chain, slas, n_regist
     for i, bs in enumerate(stations):
         server = SERVER_MODELS[i % len(SERVER_MODELS)]()
         p = server.power_model_parameters
-        p["static_power_percentage"] = p["static_power_percentage"] / p["max_power_consumption"]
+        p["static_power_percentage"] = static_power_fraction(p)
         server.power_model = LinearServerPowerModel
         bs._connect_to_edge_server(server)
         servers.append(server)
