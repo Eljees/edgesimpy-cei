@@ -69,6 +69,8 @@ where *p* is each server's share of utilisation, *Φ* is the score-weighted load
 | `screening` | `screen()`: the correlation between site centrality and the number of users. When it is high, centrality only repeats demand and a structure-aware policy has little to add |
 | `scenarios` | Larger scenarios built with EdgeSimPy's own dataset generator (hexagonal grid, hexagonal mesh or Barabási–Albert topology, its six server models), and `build_graph_scenario` for any geocoded network graph, such as an Internet Topology Zoo map |
 
+`examples/failure_aware_tutorial_maps.py` compares least-central, closest-server and first-fit placement on ten generated 49-site maps under central, neighbourhood and single-site failures, with 25/45 ms and 15/25 ms delay SLAs.
+
 ## Results
 
 Three rounds, about 26,300 simulations in all (including a superseded first pass of round 1). Every comparison is paired by scenario and given as the change with a 95% CI. "Central failure" means the most central 20% of servers fail.
