@@ -133,6 +133,10 @@ If you use this package, please cite the CEI papers and EdgeSimPy:
 - P. S. Souza, T. Ferreto and R. N. Calheiros, "EdgeSimPy: Python-based modeling and simulation of edge computing resource management policies," Future Generation Computer Systems, 2023. doi:10.1016/j.future.2023.06.013.
 - If you use the real-network scenarios: S. Knight, H. X. Nguyen, N. Falkner, R. Bowden and M. Roughan, "The Internet Topology Zoo," IEEE JSAC 29(9), 2011. The maps (CC BY 4.0) are not included; get them from github.com/mroughan/InternetTopologyZoo.
 
+## Contributing
+
+Contributions are welcome: bug reports, results from your own system, and pull requests. See [CONTRIBUTING.md](CONTRIBUTING.md) and the issues labelled [`good first issue`](https://github.com/prawalpokharel/edgesimpy-cei/labels/good%20first%20issue). I review pull requests within a few days.
+
 ## Licence
 
 GPL-3.0-or-later, the same licence as EdgeSimPy, which this package imports. `tests/data/sample_dataset2.json` is copied unchanged from the EdgeSimPy tutorials repository (GPL-3.0).

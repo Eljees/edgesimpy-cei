@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "edgesimpy-cei: criticality-aware service placement for EdgeSimPy"
+type: software
+authors:
+  - family-names: Pokharel
+    given-names: Prawal
+    orcid: https://orcid.org/0009-0009-6997-6160
+repository-code: https://github.com/prawalpokharel/edgesimpy-cei
+license: GPL-3.0-or-later
