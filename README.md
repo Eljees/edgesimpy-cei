@@ -37,6 +37,12 @@ print(policy.scores())  # latest score of every server and its parts
 
 `notebooks/tutorial.ipynb` walks through a full comparison on a generated 49-site scenario.
 
+After installing the project, run `python examples/tutorial.py` from the
+repository root for a smaller, offline version. It reads the bundled test
+scenario, builds a small map, screens it, compares the same seven policies,
+and prints a breakdown of the top CEI server scores. The short run is a
+smoke test, not a reproduction of the benchmark results.
+
 ## How it works
 
 **Server score.** For server *i*, `score_i = α·C_i + β·H_i + γ·R_i`:
